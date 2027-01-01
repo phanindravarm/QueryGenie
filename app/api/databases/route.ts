@@ -5,7 +5,7 @@ import { SQLITE_EXTENSIONS } from "@/lib/constants";
 
 export async function GET() {
   try {
-    const uploadsDir = path.resolve(process.cwd(), "uploads");
+    const uploadsDir = path.resolve("/tmp", "uploads");
 
     if (!fs.existsSync(uploadsDir)) {
       return NextResponse.json({ databases: [] });

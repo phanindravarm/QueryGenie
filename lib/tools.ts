@@ -8,7 +8,7 @@ interface TableRow {
 }
 
 export function createTools(dbName: string) {
-  const dbPath = path.resolve(process.cwd(), "uploads", dbName);
+  const dbPath = path.resolve("/tmp", "uploads", dbName);
   const db = new Database(dbPath, {
     readonly: true,
     fileMustExist: true,

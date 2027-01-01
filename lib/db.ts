@@ -6,8 +6,7 @@ let SQL: SqlJsStatic | null = null;
 async function getSql(): Promise<SqlJsStatic> {
   if (!SQL) {
     SQL = await initSqlJs({
-      locateFile: (file: string) =>
-        `https://sql.js.org/dist/${file}`,
+      locateFile: () => `/sql-wasm.wasm`,
     });
   }
   return SQL;

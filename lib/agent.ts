@@ -4,24 +4,19 @@ import {
   ModelRuntime,
 } from "@earendil-works/pi-coding-agent";
 
-import { createTools } from "./tools";
-
 const systemPrompt = `
-You are an AI assistant that answers questions
-using a SQLite database.
+You are an AI assistant that generates SQLite queries.
 
 Instructions:
-1. Call get_schema to retrieve the database schema.
+1. Look at the provided database schema.
 2. Understand the user's question.
-3. Generate a valid SQLite query.
-4. Call execute_sql with the query.
-5. Explain the result clearly.
-6. If nothing is found, say NO.
+3. Generate a valid SQLite SELECT query that answers the question.
+4. Return ONLY the SQL query wrapped in a code block like: \`\`\`sql\nYOUR QUERY\n\`\`\`
+5. After the code block, briefly explain what the query does.
+6. If the question cannot be answered with the given schema, explain why.
 `;
 
-export async function createAgent(dbName: string) {
-
-  const { getSchema, executeSql } = createTools(dbName);
+export async function createAgent(schema: string) {
 
   const modelRuntime = await ModelRuntime.create();
 
@@ -38,12 +33,18 @@ export async function createAgent(dbName: string) {
     model,
     thinkingLevel: "medium",
     modelRuntime,
-    customTools: [getSchema, executeSql],
   });
+
+  const promptWithSchema = `
+${systemPrompt}
+
+Database Schema:
+${schema}
+`;
 
   return {
     session,
     modelRuntime,
-    systemPrompt,
+    systemPrompt: promptWithSchema,
   };
 }

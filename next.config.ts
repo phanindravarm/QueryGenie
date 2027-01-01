@@ -5,7 +5,6 @@ const nextConfig: NextConfig = {
   serverExternalPackages: [
     "@earendil-works/pi-coding-agent",
     "@earendil-works/pi-schema",
-    "better-sqlite3",
     "quickjs-wasi",
   ],
   experimental: {

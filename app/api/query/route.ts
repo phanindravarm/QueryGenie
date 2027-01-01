@@ -5,7 +5,7 @@ export async function POST(request: Request) {
   let agent: Awaited<ReturnType<typeof createAgent>> | undefined;
 
   try {
-    const { message, database } = await request.json();
+    const { message, schema } = await request.json();
 
     if (!message || typeof message !== "string") {
       return NextResponse.json(
@@ -14,14 +14,14 @@ export async function POST(request: Request) {
       );
     }
 
-    if (!database || typeof database !== "string") {
+    if (!schema || typeof schema !== "string") {
       return NextResponse.json(
-        { error: "Database is required" },
+        { error: "Schema is required" },
         { status: 400 }
       );
     }
 
-    agent = await createAgent(database);
+    agent = await createAgent(schema);
 
     let answer = "";
 

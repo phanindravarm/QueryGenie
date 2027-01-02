@@ -1,194 +1,212 @@
 "use client";
 
-import { useRef, useState } from "react";
-import { Input } from "@/components/ui/input";
-import { Button } from "@/components/ui/button";
-import { Send, Upload, Database } from "lucide-react";
-import { SQLITE_EXTENSIONS } from "@/lib/constants";
-import { loadDatabase, extractSchema, executeQuery } from "@/lib/db";
-import type { Database as SqlJsDatabase } from "sql.js";
+import { useRef, useState, useCallback } from "react";
+import { DatabaseUpload } from "@/components/DatabaseUpload";
+import { Sidebar } from "@/components/Sidebar";
+import { QueryEditor } from "@/components/QueryEditor";
+import { ResultsTable } from "@/components/ResultsTable";
+import {
+  loadDatabase,
+  extractSchema,
+  executeQuery,
+  getTableNames,
+  getTableColumns,
+} from "@/lib/db";
+import type { Database } from "sql.js";
+import type { ColumnInfo } from "@/lib/db";
 
 export default function Home() {
-  const [question, setQuestion] = useState("");
-  const [response, setResponse] = useState("");
-  const [file, setFile] = useState<File | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [db, setDb] = useState<Database | null>(null);
   const [dbName, setDbName] = useState("");
-  const [db, setDb] = useState<SqlJsDatabase | null>(null);
   const [schema, setSchema] = useState("");
-  const [queryResults, setQueryResults] = useState<Record<string, unknown>[] | null>(null);
+  const [tables, setTables] = useState<string[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [queryLoading, setQueryLoading] = useState(false);
+  const [aiLoading, setAiLoading] = useState(false);
+  const [results, setResults] = useState<Record<string, unknown>[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [aiResponse, setAiResponse] = useState<string | null>(null);
 
-  const fileInputRef = useRef<HTMLInputElement>(null);
+  const editorRef = useRef<{
+    insertText: (text: string) => void;
+    setSql: (sql: string) => void;
+  } | null>(null);
 
-  const handleSend = async () => {
-    if (!question.trim() || !db || !schema) return;
-
+  const handleFileSelected = useCallback(async (file: File) => {
     setLoading(true);
-    setQueryResults(null);
-
     try {
-      const res = await fetch("/api/query", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ message: question, schema }),
-      });
-
-      const data = await res.json();
-      const reply = data.reply || "";
-      setResponse(reply);
-
-      // Extract SQL from code block and execute locally
-      const sqlMatch = reply.match(/```sql\n([\s\S]*?)```/);
-      if (sqlMatch) {
-        try {
-          const results = executeQuery(db, sqlMatch[1].trim());
-          setQueryResults(results);
-        } catch (err) {
-          console.error("SQL execution error:", err);
-        }
-      }
-    } catch (error) {
-      console.error("Query failed:", error);
-      setResponse("Failed to get a response. Please try again.");
-    } finally {
-      setLoading(false);
-      setQuestion("");
-    }
-  };
-
-  const handleUpload = () => {
-    fileInputRef.current?.click();
-  };
-
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const selectedFile = e.target.files?.[0];
-    if (!selectedFile) return;
-
-    const isValid = SQLITE_EXTENSIONS.some((ext) =>
-      selectedFile.name.toLowerCase().endsWith(ext)
-    );
-
-    if (!isValid) {
-      alert("Please upload a SQLite database file.");
-      e.target.value = "";
-      return;
-    }
-
-    setFile(selectedFile);
-  };
-
-  const handleLoadDatabase = async () => {
-    if (!file) return;
-    setLoading(true);
-
-    try {
-      // Close previous database if any
       if (db) db.close();
 
       const newDb = await loadDatabase(file);
       const dbSchema = extractSchema(newDb);
+      const tableNames = getTableNames(newDb);
 
       setDb(newDb);
-      setSchema(dbSchema);
       setDbName(file.name);
-      setResponse(`Database "${file.name}" loaded successfully.`);
-      setFile(null);
-      setQueryResults(null);
-    } catch (error) {
-      console.error("Failed to load database:", error);
-      setResponse("Failed to load database. Please check the file and try again.");
+      setSchema(dbSchema);
+      setTables(tableNames);
+      setResults(null);
+      setError(null);
+      setAiResponse(null);
+    } catch (err) {
+      console.error("Failed to load database:", err);
+      setError("Failed to load database. Please check the file and try again.");
     } finally {
       setLoading(false);
     }
-  };
+  }, [db]);
+
+  const handleRunQuery = useCallback(
+    (sql: string) => {
+      if (!db) return;
+      setQueryLoading(true);
+      setError(null);
+      setAiResponse(null);
+      try {
+        const queryResults = executeQuery(db, sql);
+        setResults(queryResults);
+      } catch (err: unknown) {
+        const message = err instanceof Error ? err.message : "Query execution failed";
+        setError(message);
+        setResults(null);
+      } finally {
+        setQueryLoading(false);
+      }
+    },
+    [db]
+  );
+
+  const handleAskAI = useCallback(
+    async (question: string) => {
+      if (!db || !schema) return;
+      setAiLoading(true);
+      setError(null);
+      setAiResponse(null);
+
+      try {
+        const res = await fetch("/api/query", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ message: question, schema }),
+        });
+
+        const data = await res.json();
+        const reply = data.reply || "";
+
+        // Extract SQL from code block
+        const sqlMatch = reply.match(/```sql\n([\s\S]*?)```/);
+        if (sqlMatch) {
+          const generatedSql = sqlMatch[1].trim();
+          editorRef.current?.setSql(generatedSql);
+
+          try {
+            const queryResults = executeQuery(db, generatedSql);
+            setResults(queryResults);
+          } catch (err: unknown) {
+            const message = err instanceof Error ? err.message : "Query execution failed";
+            setError(message);
+            setResults(null);
+          }
+
+          const explanation = reply.replace(/```sql\n[\s\S]*?```/, "").trim();
+          if (explanation) setAiResponse(explanation);
+        } else {
+          setAiResponse(reply);
+        }
+      } catch (err) {
+        console.error("AI query failed:", err);
+        setError("Failed to get AI response. Please try again.");
+      } finally {
+        setAiLoading(false);
+      }
+    },
+    [db, schema]
+  );
+
+  const handleTableClick = useCallback(
+    (table: string) => {
+      const escaped = `"${table.replace(/"/g, '""')}"`;
+      const sql = `SELECT * FROM ${escaped} LIMIT 200`;
+      editorRef.current?.setSql(sql);
+      handleRunQuery(sql);
+    },
+    [handleRunQuery]
+  );
+
+  const handleColumnClick = useCallback((column: string) => {
+    editorRef.current?.insertText(column);
+  }, []);
+
+  const handleGetColumns = useCallback(
+    (table: string): ColumnInfo[] => {
+      if (!db) return [];
+      return getTableColumns(db, table);
+    },
+    [db]
+  );
+
+  const handleChangeDatabase = useCallback(() => {
+    if (db) db.close();
+    setDb(null);
+    setDbName("");
+    setSchema("");
+    setTables([]);
+    setResults(null);
+    setError(null);
+    setAiResponse(null);
+  }, [db]);
+
+  if (!db) {
+    return (
+      <div className="h-screen flex flex-col bg-zinc-950">
+        <header className="flex items-center justify-center py-6 border-b border-zinc-800">
+          <h1 className="text-2xl font-bold text-zinc-100 tracking-tight">
+            Query<span className="text-blue-400">Genie</span>
+          </h1>
+        </header>
+        <DatabaseUpload onFileSelected={handleFileSelected} loading={loading} />
+      </div>
+    );
+  }
 
   return (
-    <div>
+    <div className="h-screen flex flex-col bg-zinc-950 text-zinc-100">
+      <header className="flex items-center justify-between px-4 py-2 border-b border-zinc-800 bg-zinc-950 shrink-0">
+        <h1 className="text-sm font-bold tracking-tight">
+          Query<span className="text-blue-400">Genie</span>
+        </h1>
+      </header>
 
-      {dbName && (
-        <div className="flex gap-2 items-center">
-          <Database />
-          <span>{dbName}</span>
+      <div className="flex flex-1 min-h-0">
+        <div className="w-60 shrink-0">
+          <Sidebar
+            dbName={dbName}
+            tables={tables}
+            getColumns={handleGetColumns}
+            onTableClick={handleTableClick}
+            onColumnClick={handleColumnClick}
+            onChangeDatabase={handleChangeDatabase}
+          />
         </div>
-      )}
 
-      <div className="flex gap-2">
-        <Input
-          type="text"
-          placeholder={dbName ? "Ask your question..." : "Load a database first..."}
-          value={question}
-          onChange={(e) => setQuestion(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") handleSend();
-          }}
-          disabled={!dbName || loading}
-        />
+        <div className="flex flex-col flex-1 min-w-0">
+          <QueryEditor
+            onRunQuery={handleRunQuery}
+            onAskAI={handleAskAI}
+            loading={queryLoading}
+            aiLoading={aiLoading}
+            editorRef={editorRef}
+          />
 
-        <Button onClick={handleSend} disabled={!dbName || loading}>
-          <Send />
-        </Button>
-      </div>
-
-      <div>
-        <input
-          type="file"
-          ref={fileInputRef}
-          accept={SQLITE_EXTENSIONS.join(",")}
-          onChange={handleFileChange}
-          className="hidden"
-        />
-
-        <Button onClick={handleUpload} variant="outline">
-          <Upload />
-          Choose Database
-        </Button>
-
-        {file && (
-          <div>
-            <Database />
-            <span>{file.name}</span>
-            <Button onClick={handleLoadDatabase} disabled={loading}>
-              {loading ? "Loading..." : "Load"}
-            </Button>
+          <div className="flex-1 min-h-0">
+            <ResultsTable
+              results={results}
+              error={error}
+              aiResponse={aiResponse}
+            />
           </div>
-        )}
+        </div>
       </div>
-
-      {response && (
-        <div>
-          <h2>AI Response:</h2>
-          <p>{response}</p>
-        </div>
-      )}
-
-      {queryResults && queryResults.length > 0 && (
-        <div>
-          <h2>Query Results:</h2>
-          <table className="border-collapse border border-gray-300 w-full text-sm">
-            <thead>
-              <tr>
-                {Object.keys(queryResults[0]).map((col) => (
-                  <th key={col} className="border border-gray-300 px-2 py-1 text-left">
-                    {col}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {queryResults.map((row, i) => (
-                <tr key={i}>
-                  {Object.values(row).map((val, j) => (
-                    <td key={j} className="border border-gray-300 px-2 py-1">
-                      {String(val ?? "")}
-                    </td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-
     </div>
   );
 }

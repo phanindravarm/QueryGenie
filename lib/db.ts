@@ -1,4 +1,4 @@
-import initSqlJs, { Database } from "sql.js";
+import initSqlJs, { Database, DatabaseTable } from "sql.js";
 import type { SqlJsStatic } from "sql.js";
 
 let SQL: SqlJsStatic | null = null;
@@ -75,4 +75,50 @@ export function executeQuery(db: Database, sql: string): Record<string, unknown>
     });
     return obj;
   });
+}
+
+
+export function getTableData(db: Database, tableName: string, limit = 200): DatabaseTable {
+  const escapedName = `"${tableName.replace(/"/g, '""')}"`;
+
+  const query = db.exec(`SELECT * FROM ${escapedName} LIMIT ${limit}`);
+  const schema = db.exec(`PRAGMA table_info(${escapedName})`);
+
+  const columns = query[0]?.columns ??
+    schema[0]?.values.map((row: unknown[]) => String(row[1])) ?? [];
+
+  const rows = query[0]?.values.map((values: unknown[]) =>
+    Object.fromEntries(
+      columns.map((column: string, index: number) => [column, values[index]])
+    )
+  ) ?? [];
+
+  return { columns, rows };
+}
+
+export function getTableNames(db: Database): string[] {
+  const tables = db.exec(
+    "SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%'"
+  );
+  if (!tables.length) return [];
+  return tables[0].values.map((row: unknown[]) => String(row[0]));
+}
+
+export interface ColumnInfo {
+  name: string;
+  type: string;
+  pk: boolean;
+  notnull: boolean;
+}
+
+export function getTableColumns(db: Database, tableName: string): ColumnInfo[] {
+  const escapedName = `"${tableName.replace(/"/g, '""')}"`;
+  const result = db.exec(`PRAGMA table_info(${escapedName})`);
+  if (!result.length) return [];
+  return result[0].values.map((row: unknown[]) => ({
+    name: String(row[1]),
+    type: String(row[2] ?? ""),
+    pk: row[5] === 1,
+    notnull: row[3] === 1,
+  }));
 }

@@ -9,6 +9,11 @@ declare module "sql.js" {
     close(): void;
   }
 
+  interface DatabaseTable {
+  columns: string[];
+  rows: Record<string, unknown>[];
+}
+
   interface SqlJsStatic {
     Database: new (data?: ArrayLike<number>) => Database;
   }
@@ -18,5 +23,5 @@ declare module "sql.js" {
   }
 
   export default function initSqlJs(options?: InitSqlJsOptions): Promise<SqlJsStatic>;
-  export type { Database, QueryExecResult, SqlJsStatic };
+  export type { Database, QueryExecResult, SqlJsStatic, DatabaseTable };
 }

@@ -26,6 +26,8 @@ export default function Home() {
   const [results, setResults] = useState<Record<string, unknown>[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [aiResponse, setAiResponse] = useState<string | null>(null);
+  const [queryTime, setQueryTime] = useState<number | null>(null);
+  const [rowCount, setRowCount] = useState<number | null>(null);
 
   const editorRef = useRef<{
     insertText: (text: string) => void;
@@ -48,6 +50,8 @@ export default function Home() {
       setResults(null);
       setError(null);
       setAiResponse(null);
+      setQueryTime(null);
+      setRowCount(null);
     } catch (err) {
       console.error("Failed to load database:", err);
       setError("Failed to load database. Please check the file and try again.");
@@ -62,13 +66,19 @@ export default function Home() {
       setQueryLoading(true);
       setError(null);
       setAiResponse(null);
+      const start = performance.now();
       try {
         const queryResults = executeQuery(db, sql);
+        const elapsed = performance.now() - start;
+        setQueryTime(elapsed);
+        setRowCount(queryResults.length);
         setResults(queryResults);
       } catch (err: unknown) {
         const message = err instanceof Error ? err.message : "Query execution failed";
         setError(message);
         setResults(null);
+        setQueryTime(null);
+        setRowCount(null);
       } finally {
         setQueryLoading(false);
       }
@@ -93,19 +103,24 @@ export default function Home() {
         const data = await res.json();
         const reply = data.reply || "";
 
-        // Extract SQL from code block
         const sqlMatch = reply.match(/```sql\n([\s\S]*?)```/);
         if (sqlMatch) {
           const generatedSql = sqlMatch[1].trim();
           editorRef.current?.setSql(generatedSql);
 
+          const start = performance.now();
           try {
             const queryResults = executeQuery(db, generatedSql);
+            const elapsed = performance.now() - start;
+            setQueryTime(elapsed);
+            setRowCount(queryResults.length);
             setResults(queryResults);
           } catch (err: unknown) {
             const message = err instanceof Error ? err.message : "Query execution failed";
             setError(message);
             setResults(null);
+            setQueryTime(null);
+            setRowCount(null);
           }
 
           const explanation = reply.replace(/```sql\n[\s\S]*?```/, "").trim();
@@ -154,31 +169,19 @@ export default function Home() {
     setResults(null);
     setError(null);
     setAiResponse(null);
+    setQueryTime(null);
+    setRowCount(null);
   }, [db]);
 
   if (!db) {
-    return (
-      <div className="h-screen flex flex-col bg-zinc-950">
-        <header className="flex items-center justify-center py-6 border-b border-zinc-800">
-          <h1 className="text-2xl font-bold text-zinc-100 tracking-tight">
-            Query<span className="text-blue-400">Genie</span>
-          </h1>
-        </header>
-        <DatabaseUpload onFileSelected={handleFileSelected} loading={loading} />
-      </div>
-    );
+    return <DatabaseUpload onFileSelected={handleFileSelected} loading={loading} />;
   }
 
   return (
-    <div className="h-screen flex flex-col bg-zinc-950 text-zinc-100">
-      <header className="flex items-center justify-between px-4 py-2 border-b border-zinc-800 bg-zinc-950 shrink-0">
-        <h1 className="text-sm font-bold tracking-tight">
-          Query<span className="text-blue-400">Genie</span>
-        </h1>
-      </header>
-
-      <div className="flex flex-1 min-h-0">
-        <div className="w-60 shrink-0">
+    <div className="h-screen flex flex-col overflow-hidden" style={{ background: "var(--bg-app)", color: "var(--text-primary)" }}>
+      {/* Main content */}
+      <div className="flex flex-1 min-h-0 overflow-hidden">
+        <div className="w-56 shrink-0 overflow-hidden">
           <Sidebar
             dbName={dbName}
             tables={tables}
@@ -189,7 +192,7 @@ export default function Home() {
           />
         </div>
 
-        <div className="flex flex-col flex-1 min-w-0">
+        <div className="flex flex-col flex-1 min-w-0 overflow-hidden">
           <QueryEditor
             onRunQuery={handleRunQuery}
             onAskAI={handleAskAI}
@@ -205,6 +208,32 @@ export default function Home() {
               aiResponse={aiResponse}
             />
           </div>
+        </div>
+      </div>
+
+      {/* Status bar */}
+      <div
+        className="flex items-center justify-between px-3 h-6 text-[11px] shrink-0 select-none"
+        style={{
+          background: "var(--bg-sidebar)",
+          borderTop: "1px solid var(--border)",
+          color: "var(--text-muted)",
+        }}
+      >
+        <div className="flex items-center gap-3">
+          <span className="flex items-center gap-1.5">
+            <span className="size-1.5 rounded-full bg-green-500" />
+            Connected: {dbName}
+          </span>
+          <span>{tables.length} table{tables.length !== 1 ? "s" : ""}</span>
+        </div>
+        <div className="flex items-center gap-3">
+          {rowCount !== null && (
+            <span>{rowCount} row{rowCount !== 1 ? "s" : ""} returned</span>
+          )}
+          {queryTime !== null && (
+            <span>{queryTime < 1 ? "<1" : Math.round(queryTime)} ms</span>
+          )}
         </div>
       </div>
     </div>

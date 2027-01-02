@@ -1,8 +1,7 @@
 "use client";
 
-import { useState, useRef, useCallback } from "react";
-import { Play, Sparkles, Code, Loader2 } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { useState, useRef, useCallback, useMemo } from "react";
+import { Play, Sparkles, Code, Loader2, Trash2 } from "lucide-react";
 
 interface QueryEditorProps {
   onRunQuery: (sql: string) => void;
@@ -17,6 +16,14 @@ export function QueryEditor({ onRunQuery, onAskAI, loading, aiLoading, editorRef
   const [aiQuestion, setAiQuestion] = useState("");
   const [mode, setMode] = useState<"sql" | "ai">("sql");
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+
+  const lineCount = useMemo(() => {
+    return Math.max(sql.split("\n").length, 5);
+  }, [sql]);
+
+  const lineNumbers = useMemo(() => {
+    return Array.from({ length: lineCount }, (_, i) => i + 1);
+  }, [lineCount]);
 
   if (editorRef) {
     editorRef.current = {
@@ -56,7 +63,6 @@ export function QueryEditor({ onRunQuery, onAskAI, loading, aiLoading, editorRef
       e.preventDefault();
       handleRunSQL();
     }
-    // Tab inserts spaces instead of moving focus
     if (e.key === "Tab") {
       e.preventDefault();
       const textarea = textareaRef.current;
@@ -80,54 +86,53 @@ export function QueryEditor({ onRunQuery, onAskAI, loading, aiLoading, editorRef
   };
 
   return (
-    <div className="flex flex-col border-b border-zinc-800 bg-zinc-950">
-      {/* Tabs */}
-      <div className="flex items-center gap-0 border-b border-zinc-800 px-2">
+    <div className="flex flex-col" style={{ borderBottom: "1px solid var(--border)" }}>
+      {/* Tab bar */}
+      <div
+        className="flex items-center gap-0.5 px-2 py-0"
+        style={{ background: "var(--bg-sidebar)", borderBottom: "1px solid var(--border)" }}
+      >
         <button
           onClick={() => setMode("sql")}
-          className={`flex items-center gap-1.5 px-3 py-2 text-xs font-medium border-b-2 transition-colors ${
-            mode === "sql"
-              ? "border-blue-500 text-blue-400"
-              : "border-transparent text-zinc-500 hover:text-zinc-300"
-          }`}
+          className="flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-medium rounded-t transition-colors"
+          style={{
+            background: mode === "sql" ? "var(--bg-editor)" : "transparent",
+            color: mode === "sql" ? "var(--text-primary)" : "var(--text-muted)",
+            borderBottom: mode === "sql" ? "2px solid var(--accent-blue)" : "2px solid transparent",
+          }}
         >
           <Code className="size-3" />
-          SQL
+          Query 1
         </button>
         <button
           onClick={() => setMode("ai")}
-          className={`flex items-center gap-1.5 px-3 py-2 text-xs font-medium border-b-2 transition-colors ${
-            mode === "ai"
-              ? "border-purple-500 text-purple-400"
-              : "border-transparent text-zinc-500 hover:text-zinc-300"
-          }`}
+          className="flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-medium rounded-t transition-colors"
+          style={{
+            background: mode === "ai" ? "var(--bg-editor)" : "transparent",
+            color: mode === "ai" ? "var(--accent-purple)" : "var(--text-muted)",
+            borderBottom: mode === "ai" ? "2px solid var(--accent-purple)" : "2px solid transparent",
+          }}
         >
           <Sparkles className="size-3" />
           AI Assistant
         </button>
       </div>
 
-      {/* Editor area */}
       {mode === "sql" ? (
-        <div className="flex flex-col">
-          <textarea
-            ref={textareaRef}
-            value={sql}
-            onChange={(e) => setSql(e.target.value)}
-            onKeyDown={handleSQLKeyDown}
-            placeholder="SELECT * FROM table_name LIMIT 100"
-            spellCheck={false}
-            className="w-full h-32 p-3 bg-transparent text-sm text-zinc-100 font-mono resize-none outline-none placeholder:text-zinc-700"
-          />
-          <div className="flex items-center justify-between px-3 py-1.5 border-t border-zinc-800/50">
-            <span className="text-[11px] text-zinc-600">
-              Ctrl+Enter to run
-            </span>
-            <Button
+        <div className="flex flex-col" style={{ background: "var(--bg-editor)" }}>
+          {/* Toolbar */}
+          <div
+            className="flex items-center gap-1 px-2 py-1"
+            style={{ borderBottom: "1px solid var(--border)" }}
+          >
+            <button
               onClick={handleRunSQL}
               disabled={!sql.trim() || loading}
-              size="sm"
-              className="gap-1.5 bg-emerald-600 hover:bg-emerald-500 text-white border-0"
+              className="flex items-center gap-1.5 px-2.5 py-1 rounded text-[11px] font-medium transition-colors disabled:opacity-40"
+              style={{
+                background: "rgba(166, 227, 161, 0.15)",
+                color: "var(--accent-green)",
+              }}
             >
               {loading ? (
                 <Loader2 className="size-3 animate-spin" />
@@ -135,27 +140,61 @@ export function QueryEditor({ onRunQuery, onAskAI, loading, aiLoading, editorRef
                 <Play className="size-3" />
               )}
               Run
-            </Button>
+            </button>
+            <button
+              onClick={() => setSql("")}
+              className="flex items-center gap-1.5 px-2.5 py-1 rounded text-[11px] font-medium transition-colors"
+              style={{ color: "var(--text-muted)" }}
+              onMouseEnter={(e) => (e.currentTarget.style.background = "var(--bg-hover)")}
+              onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
+            >
+              <Trash2 className="size-3" />
+              Clear
+            </button>
+            <span className="ml-auto text-[10px]" style={{ color: "var(--text-muted)" }}>
+              {navigator.platform?.includes("Mac") ? "\u2318" : "Ctrl"}+Enter to run
+            </span>
+          </div>
+
+          {/* Editor with line numbers */}
+          <div className="flex h-36">
+            {/* Line numbers gutter */}
+            <div
+              className="flex flex-col items-end pt-2 pb-2 pr-2 pl-2 select-none shrink-0 font-mono text-[12px] leading-[1.5rem]"
+              style={{ color: "var(--text-muted)", borderRight: "1px solid var(--border)", background: "rgba(24, 24, 37, 0.5)" }}
+            >
+              {lineNumbers.map((n) => (
+                <span key={n} className="h-[1.5rem]">{n}</span>
+              ))}
+            </div>
+            {/* Textarea */}
+            <textarea
+              ref={textareaRef}
+              value={sql}
+              onChange={(e) => setSql(e.target.value)}
+              onKeyDown={handleSQLKeyDown}
+              placeholder="SELECT * FROM table_name LIMIT 100"
+              spellCheck={false}
+              className="w-full py-2 px-3 bg-transparent text-[13px] font-mono resize-none outline-none leading-[1.5rem]"
+              style={{ color: "var(--text-primary)", caretColor: "var(--accent-blue)" }}
+            />
           </div>
         </div>
       ) : (
-        <div className="flex flex-col">
-          <textarea
-            value={aiQuestion}
-            onChange={(e) => setAiQuestion(e.target.value)}
-            onKeyDown={handleAIKeyDown}
-            placeholder="Ask in plain English... e.g. 'Show me all employees with salary above 50000'"
-            className="w-full h-32 p-3 bg-transparent text-sm text-zinc-100 resize-none outline-none placeholder:text-zinc-700"
-          />
-          <div className="flex items-center justify-between px-3 py-1.5 border-t border-zinc-800/50">
-            <span className="text-[11px] text-zinc-600">
-              Enter to send
-            </span>
-            <Button
+        <div className="flex flex-col" style={{ background: "var(--bg-editor)" }}>
+          {/* AI toolbar */}
+          <div
+            className="flex items-center gap-1 px-2 py-1"
+            style={{ borderBottom: "1px solid var(--border)" }}
+          >
+            <button
               onClick={handleAskAI}
               disabled={!aiQuestion.trim() || aiLoading}
-              size="sm"
-              className="gap-1.5 bg-purple-600 hover:bg-purple-500 text-white border-0"
+              className="flex items-center gap-1.5 px-2.5 py-1 rounded text-[11px] font-medium transition-colors disabled:opacity-40"
+              style={{
+                background: "rgba(203, 166, 247, 0.15)",
+                color: "var(--accent-purple)",
+              }}
             >
               {aiLoading ? (
                 <Loader2 className="size-3 animate-spin" />
@@ -163,8 +202,20 @@ export function QueryEditor({ onRunQuery, onAskAI, loading, aiLoading, editorRef
                 <Sparkles className="size-3" />
               )}
               Ask AI
-            </Button>
+            </button>
+            <span className="ml-auto text-[10px]" style={{ color: "var(--text-muted)" }}>
+              Enter to send
+            </span>
           </div>
+
+          <textarea
+            value={aiQuestion}
+            onChange={(e) => setAiQuestion(e.target.value)}
+            onKeyDown={handleAIKeyDown}
+            placeholder="Ask in plain English... e.g. 'Show me all employees with salary above 50000'"
+            className="w-full h-36 py-2 px-3 bg-transparent text-[13px] resize-none outline-none"
+            style={{ color: "var(--text-primary)", caretColor: "var(--accent-purple)" }}
+          />
         </div>
       )}
     </div>
